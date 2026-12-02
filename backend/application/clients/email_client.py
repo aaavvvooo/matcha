@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 import sib_api_v3_sdk
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pathlib import Path
-from application.config import FRONTEND_URL, FROM_EMAIL
+from application.config import EMAIL_ASSET_URL, FRONTEND_URL, FROM_EMAIL
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,13 @@ class EmailClient:
         logger.info("Email sent: %s", subject)
 
     def _render_template(self, template_name: str, **kwargs):
-        return render_template(self.jinja_env, template_name, **kwargs)
+        return render_template(
+            self.jinja_env,
+            template_name,
+            home_url=self.frontend_url,
+            asset_url=EMAIL_ASSET_URL,
+            **kwargs,
+        )
 
     def _link(self, path: str, token: str) -> str:
         # FRONTEND_URL is a normalised origin; _get_email_client refuses (503) while it is unset.
@@ -51,7 +57,7 @@ class EmailClient:
             username=username,
             email_change=False,
         )
-        self._send_email(to, "Verify your email", html_content)
+        self._send_email(to, "Confirm your email for Matcha", html_content)
 
     def send_email_change_email(self, to: str, username: str, token: str):
         """Sent to the NEW address of a pending email change."""
@@ -61,7 +67,7 @@ class EmailClient:
             username=username,
             email_change=True,
         )
-        self._send_email(to, "Confirm your new email address", html_content)
+        self._send_email(to, "Confirm your new email for Matcha", html_content)
 
     def send_password_reset_email(self, to: str, username: str, token: str):
         html_content = self._render_template(
@@ -70,7 +76,7 @@ class EmailClient:
             user_name=username,
             expires_in="60 minutes",
         )
-        self._send_email(to, "Password reset request", html_content)
+        self._send_email(to, "Reset your Matcha password", html_content)
 
 
 def build_template_env(template_dir: Path) -> Environment:

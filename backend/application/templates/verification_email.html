@@ -1,40 +1,25 @@
 {% extends "base.html" %}
 
-{% block title %}Verify Your Email - Matcha{% endblock %}
+{% block title %}{% if email_change %}Confirm your new email{% else %}Confirm your email{% endif %} · Matcha{% endblock %}
 
-{% block header_emoji %}✉️{% endblock %}
-{% block header_title %}Verify Your Email{% endblock %}
+{% block preheader %}{% if email_change %}One click moves your Matcha account to this address.{% else %}One click and you can set up your profile.{% endif %}{% endblock %}
 
-{% block content %}
-    <p>Hi <strong>{{ username }}</strong>,</p>
-    {% if email_change %}
-    <p>You asked to use this address for your Matcha account.</p>
+{% block heading %}{% if email_change %}Confirm your new email{% else %}Confirm your email{% endif %}{% endblock %}
 
-    <p>Confirm it by clicking the button below. Until you do, your account keeps using its current address.</p>
-    {% else %}
-    <p>Welcome to Matcha!</p>
-    
-    <p>To get started, please verify your email address by clicking the button below:</p>
-    {% endif %}
-    
-    <div class="button-container">
-        <a href="{{ verification_url }}" class="button">
-            Verify Email Address
-        </a>
-    </div>
-    
-    <div class="warning-box">
-        <strong>⏰ Important:</strong> This verification link will expire in <strong>24 hours</strong>.
-    </div>
-    
-    <p>If the button doesn't work, you can also copy and paste this link into your browser:</p>
-    
-    <div class="link-box">
-        {{ verification_url }}
-    </div>
-    
-    <div class="info-box">
-        <strong>🔒 Security Note:</strong><br>
-        {% if email_change %}If you didn't ask for this change, you can safely ignore this email: nothing changes without your confirmation.{% else %}If you didn't create a Matcha account, you can safely ignore this email. Your email address will not be used without verification.{% endif %}
-    </div>
+{% block intro %}
+  <p style="margin:0 0 12px;">Hi {{ username }},</p>
+  {% if email_change %}
+  <p style="margin:0;">You asked to move your Matcha account to this address. Until you confirm it, we keep using your current one.</p>
+  {% else %}
+  <p style="margin:0;">One step left: confirm this address, then set up your profile and start browsing.</p>
+  {% endif %}
 {% endblock %}
+
+{% block action_url %}{{ verification_url }}{% endblock %}
+{% block action_label %}{% if email_change %}Confirm new email{% else %}Confirm email{% endif %}{% endblock %}
+
+{% block expiry %}The link works once and expires in 24 hours.{% endblock %}
+
+{% block ignore_note %}{% if email_change %}Didn't ask for this? Ignore this email and your account stays as it is.{% else %}Didn't sign up for Matcha? Ignore this email: no account is activated without this link.{% endif %}{% endblock %}
+
+{% block footer_note %}{% if email_change %}You're getting this because someone asked to use this address on Matcha.{% else %}You're getting this because someone signed up for Matcha with this address.{% endif %}{% endblock %}

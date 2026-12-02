@@ -50,6 +50,9 @@ def _frontend_origin(raw: str | None) -> tuple[str | None, str | None]:
 FRONTEND_URL, FRONTEND_URL_PROBLEM = _frontend_origin(os.getenv("FRONTEND_URL"))
 # Emailed links (verify, reset, email change) need both the mail API and a frontend to point at.
 EMAIL_CONFIGURED = bool(BREVO_API_KEY and FRONTEND_URL)
+# Where mail clients fetch email images (frontend/public/email/*). Defaults to the frontend;
+# set it when FRONTEND_URL is not reachable from the internet (localhost in development).
+EMAIL_ASSET_URL = (os.getenv("EMAIL_ASSET_URL") or FRONTEND_URL or "").rstrip("/")
 
 # OAuth sign-in (bonus B1). A provider is enabled only when its client id and
 # secret are set, together with OAUTH_REDIRECT_BASE_URL (the backend's public
