@@ -5,7 +5,7 @@ now also ranges over the raw latitude/longitude (half a cell wider than the box)
 narrows the candidates first; the snapped test still decides who is returned.
 
 Revision ID: 5e8b2d7c1a93
-Revises: 7d1f4c2a9b60
+Revises: a42b0c1d2e3f
 Create Date: 2026-12-02 12:00:00
 """
 from typing import Sequence, Union
@@ -13,7 +13,7 @@ from typing import Sequence, Union
 from alembic import op
 
 revision: str = "5e8b2d7c1a93"
-down_revision: Union[str, None] = "7d1f4c2a9b60"
+down_revision: Union[str, None] = "a42b0c1d2e3f"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
