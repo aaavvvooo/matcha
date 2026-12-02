@@ -75,13 +75,29 @@ MAP_MAX_RESULTS = 200
 
 
 class MapQuery(BaseModel):
-    """Viewport box for GET /profiles/map. Ordering (min < max) is checked in the service (400)."""
+    """Viewport box for GET /profiles/map, plus optional filters (same bounds as browse).
+
+    Box ordering (min < max) is checked in the service (400); an inverted age range is a 422.
+    """
 
     min_lat: float = Field(..., ge=-90, le=90)
     max_lat: float = Field(..., ge=-90, le=90)
     min_lng: float = Field(..., ge=-180, le=180)
     max_lng: float = Field(..., ge=-180, le=180)
     limit: int = Field(MAP_MAX_RESULTS, ge=1, le=MAP_MAX_RESULTS)
+    online_only: bool = False
+    min_age: Optional[int] = Field(None, ge=18, le=120)
+    max_age: Optional[int] = Field(None, ge=18, le=120)
+    min_fame: Optional[float] = Field(None, ge=0, le=100)
+    max_fame: Optional[float] = Field(None, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _ranges(self):
+        if self.min_age is not None and self.max_age is not None and self.min_age > self.max_age:
+            raise ValueError("min_age must not exceed max_age")
+        if self.min_fame is not None and self.max_fame is not None and self.min_fame > self.max_fame:
+            raise ValueError("min_fame must not exceed max_fame")
+        return self
 
 
 class MapUser(BaseModel):
