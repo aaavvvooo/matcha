@@ -1,6 +1,8 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route } from 'react-router-dom';
 
 import ProtectedRoute     from '../components/auth/ProtectedRoute';
+import CupLoading         from '../components/ui/CupLoading';
 
 import HomePage           from '../pages/home/HomePage';
 import LoginPage          from '../pages/auth/LoginPage';
@@ -19,11 +21,13 @@ import BlockedUsersPage   from '../pages/profile/BlockedUsersPage';
 
 import BrowsePage         from '../pages/browse/BrowsePage';
 import SearchPage         from '../pages/search/SearchPage';
-import MapPage           from '../pages/map/MapPage';
-import ChatPage           from '../pages/chat/ChatPage';
+import ChatPage          from '../pages/chat/ChatPage';
 import MatchesPage        from '../pages/matches/MatchesPage';
 import NotificationsPage  from '../pages/notifications/NotificationsPage';
 import NotFoundPage       from '../pages/NotFoundPage';
+
+// Leaflet and its cluster plugin are only needed on /map: keep them out of the main bundle.
+const MapPage = lazy(() => import('../pages/map/MapPage'));
 
 function AppRoutes() {
   return (
@@ -47,7 +51,7 @@ function AppRoutes() {
 
       <Route path="/browse"         element={<ProtectedRoute><BrowsePage /></ProtectedRoute>} />
       <Route path="/search"         element={<ProtectedRoute><SearchPage /></ProtectedRoute>} />
-      <Route path="/map"            element={<ProtectedRoute><MapPage /></ProtectedRoute>} />
+      <Route path="/map"            element={<ProtectedRoute><Suspense fallback={<CupLoading>Loading map…</CupLoading>}><MapPage /></Suspense></ProtectedRoute>} />
       <Route path="/chat"           element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
       <Route path="/chat/:userId"   element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
       <Route path="/matches"        element={<ProtectedRoute><MatchesPage /></ProtectedRoute>} />
