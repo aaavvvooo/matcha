@@ -5,15 +5,31 @@ code-defined fragments (filter clauses, the interest rule, ORDER BY columns
 chosen from an allowlist) -- never from request text.
 """
 
+import math
 from typing import Optional
 
 from application.database import Database
-from application.schema.discovery_schemas import DiscoveryQuery
+from application.schema.discovery_schemas import DiscoveryQuery, MapQuery
 
 # Candidate positions are snapped to this grid (degrees, ~2 km) before any distance
 # is computed, so distance, the distance filter, sorting and the score can't be used
 # to trilaterate someone's exact location; at best an attacker learns the cell.
 GRID_DEG = 0.02
+# A raw coordinate is at most half a cell from its snapped centre; the extra 0.0001 covers the
+# 4-decimal rounding of that centre and float error. Used only to widen the map's index pre-filter.
+_SNAP_MARGIN = GRID_DEG / 2 + 0.0001
+_CELL_EPS = 1e-9  # absorbs float error when a box edge sits exactly on a cell centre
+
+
+def _cell_range(lo: float, hi: float) -> tuple[float, float]:
+    """Raw-coordinate range holding everyone whose snapped cell centre lies in [lo, hi].
+
+    From the first to the last cell centre inside the box, widened by half a cell (plus the
+    rounding margin). Depends only on which cells the box covers, not on where its edges fall.
+    """
+    first = math.ceil(lo / GRID_DEG - _CELL_EPS) * GRID_DEG
+    last = math.floor(hi / GRID_DEG + _CELL_EPS) * GRID_DEG
+    return first - _SNAP_MARGIN, last + _SNAP_MARGIN
 
 # Default ranking puts nearer areas first (subject: "priority to people in the same
 # geographical area"): candidates are banded by distance and the score only orders
@@ -164,20 +180,44 @@ class DiscoveryRepository:
         query += f"LIMIT {bind(q.limit)} OFFSET {bind(q.offset)}"
         return await self.db.fetch_all(query, *params)
 
-    async def find_in_bounds(
-        self,
-        viewer_id: int,
-        min_lat: float,
-        max_lat: float,
-        min_lng: float,
-        max_lng: float,
-        limit: int,
-    ):
+    async def find_in_bounds(self, viewer_id: int, q: MapQuery):
         """Eligible users whose *snapped* position lies in the box (DESIGN.md §8, Location privacy).
 
         Only the grid-cell centre is selected and filtered on, rounded so the value shown is
-        the value compared; true coordinates never leave this query.
+        the value compared; true coordinates never leave this query. The raw-coordinate range
+        before it is only a pre-filter for `ix_user_profiles_position`: it admits everyone whose
+        cell centre can fall in the box (half a cell beyond each edge), and the snapped test
+        still decides, so the result is exactly what the snapped test alone would return.
         """
+        params: list = [viewer_id, q.min_lat, q.max_lat, q.min_lng, q.max_lng]
+        where: list[str] = []
+
+        def bind(value) -> str:
+            params.append(value)
+            return f"${len(params)}"
+
+        # Pre-filter edges snapped to whole cells, so what the index reads (and how long that
+        # takes) only changes when a whole cell enters or leaves the box -- never with an edge
+        # moved inside a cell.
+        lat_lo, lat_hi = _cell_range(q.min_lat, q.max_lat)
+        lng_lo, lng_hi = _cell_range(q.min_lng, q.max_lng)
+        prefilter = (
+            f"  AND p.latitude BETWEEN {bind(lat_lo)} AND {bind(lat_hi)}\n"
+            f"  AND p.longitude BETWEEN {bind(lng_lo)} AND {bind(lng_hi)}\n"
+        )
+
+        if q.online_only:
+            where.append("COALESCE(u.is_online, false)")
+        if q.min_age is not None:
+            where.append(f"EXTRACT(YEAR FROM age(p.birth_date))::int >= {bind(q.min_age)}")
+        if q.max_age is not None:
+            where.append(f"EXTRACT(YEAR FROM age(p.birth_date))::int <= {bind(q.max_age)}")
+        if q.min_fame is not None:
+            where.append(f"COALESCE(p.fame_rating, 0) >= {bind(q.min_fame)}")
+        if q.max_fame is not None:
+            where.append(f"COALESCE(p.fame_rating, 0) <= {bind(q.max_fame)}")
+        filters = "".join(f"  AND {clause}\n" for clause in where)
+
         return await self.db.fetch_all(
             f"""
 WITH {_VIEWER_CTES}
@@ -190,12 +230,12 @@ SELECT u.id AS user_id, u.username, u.first_name,
        round(g.lon::numeric, 4)::float8 AS longitude,
        {_SHARED_TAGS} AS shared_tags
 {_ELIGIBLE}
-  AND round(g.lat::numeric, 4)::float8 BETWEEN $2 AND $3
+{prefilter}  AND round(g.lat::numeric, 4)::float8 BETWEEN $2 AND $3
   AND round(g.lon::numeric, 4)::float8 BETWEEN $4 AND $5
-ORDER BY COALESCE(p.fame_rating, 0) DESC, u.id
-LIMIT $6
+{filters}ORDER BY COALESCE(p.fame_rating, 0) DESC, u.id
+LIMIT {bind(q.limit)}
 """,
-            viewer_id, min_lat, max_lat, min_lng, max_lng, limit,
+            *params,
         )
 
     async def get_viewer_location(self, viewer_id: int):

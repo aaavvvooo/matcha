@@ -46,9 +46,7 @@ class DiscoveryService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="min_lng must be less than max_lng (areas crossing the antimeridian are not supported)",
             )
-        rows = await self.repo.find_in_bounds(
-            viewer_id, q.min_lat, q.max_lat, q.min_lng, q.max_lng, q.limit
-        )
+        rows = await self.repo.find_in_bounds(viewer_id, q)
         return [MapUser(**{**dict(r), "photo_url": to_photo_url(r["photo_url"])}) for r in rows]
 
     async def _viewer_position(self, viewer_id: int) -> tuple[Optional[float], Optional[float]]:
