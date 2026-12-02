@@ -137,7 +137,10 @@ round-trip needs registered OAuth apps (README).
 | B3.1 Precise GPS via browser Geolocation API, with consent | ✅ | Shared `LocationPicker` (button = consent) → `PATCH /profile/location`; denied / unavailable / timeout shown inline |
 | B3.2 Map endpoint: users in a bounding box, same preference + block filters as browse | ✅ | `GET /profiles/map`; shares `_ELIGIBLE` SQL with browse; `limit` ≤ 200; min < max else 400 (no antimeridian boxes) |
 | B3.3 Privacy: other users shown at neighbourhood precision (snapped / jittered) | ✅ | Box tested on, and response carries, the 0.02° snapped cell centre only; one marker per cell |
-| B3.4 Leaflet + OpenStreetMap; marker ⇒ mini profile card ⇒ full profile | ✅ | `/map`; implemented and builds, not yet click-tested in a browser (include in the E8 mobile audit) |
+| B3.4 Leaflet + OpenStreetMap; marker ⇒ mini profile card ⇒ full profile | ✅ | `/map`; click-tested in headless Chromium at 1440 / 390 / 320 (B3.7) |
+| B3.6 Map performance: lazy route, markers diffed per cell, padded fetch box | ✅ | Leaflet out of the main bundle (−50 kB gzip); only changed cells rebuilt; small pans served from the last response |
+| B3.7 Map UX: view in URL, one control family, keyboard + focus, states, bottom sheet | ✅ | Back from a profile restores the view; Enter/Space on pins and bubbles; Esc closes; selected pin ringed and kept clear of the card; empty / cap / error notices; reduced motion |
+| B3.8 Map query: indexed pre-filter on raw coordinates, optional filters | ✅ | Snapped-cell filter stays authoritative (privacy unchanged, cell-edge tests); `ix_user_profiles_position`; `online_only`, age and fame ranges on `/profiles/map` with a filter panel reusing browse's controls |
 
 ### B4 — Video / audio chat · depends on E5, E6.1 — ✅
 
