@@ -1,4 +1,11 @@
+/* Map page (B3). Tokens from src/index.css. Motion follows one system: transform and opacity only,
+   hover moves only for a fine pointer, one ease-out without overshoot, nothing moves under reduced motion. */
 .map-page {
+  --map-ease: cubic-bezier(.2, .8, .2, 1);
+  --map-in: 150ms;
+  --map-out: 120ms;
+  --map-press: 90ms;
+  --map-ctl: 44px; /* minimum tap target */
   position: absolute;
   inset: 0;
   background: var(--cream2);
@@ -14,6 +21,11 @@
   font-family: var(--font-body);
 }
 
+/* Standard OSM tiles are saturated; pull them toward the cream palette. Tiles only, never pins. */
+.map-canvas .leaflet-tile-pane {
+  filter: saturate(.75) sepia(.12);
+}
+
 .map-sr-only {
   position: absolute;
   width: 1px;
@@ -23,14 +35,32 @@
   white-space: nowrap;
 }
 
-/* ── Status banner ─────────────────────────── */
-.map-status {
+.map-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cream2);
+}
+
+/* ── Status: one notice at a time ──────────── */
+.map-status-slot {
   position: absolute;
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 500;
-  max-width: calc(100% - 128px);
+  width: max-content;
+  max-width: calc(100% - 2 * (var(--map-ctl) + 24px));
+  pointer-events: none;
+}
+
+.map-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 8px 14px;
   border-radius: var(--r-full);
   background: var(--white);
@@ -38,46 +68,108 @@
   box-shadow: var(--shadow-sm);
   color: var(--ink2);
   font-size: 13px;
-  text-align: center;
-  pointer-events: none;
+  animation: map-fade 200ms var(--map-ease);
 }
 
-.map-status--soft {
+.map-status--soft,
+.map-status--loading {
   color: var(--ink3);
 }
 
 .map-status--error {
-  color: var(--rose);
-  border-color: var(--rose);
+  color: var(--danger-fg);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
 }
 
-/* ── Floating controls ─────────────────────── */
-.map-fab {
+.map-status-action {
+  pointer-events: auto;
+  border: none;
+  background: none;
+  color: var(--spice2);
+  font: inherit;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 0 4px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.map-spinner {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid var(--cream3);
+  border-top-color: var(--spice);
+  animation: map-spin 0.8s linear infinite;
+}
+
+/* ── Controls: one family, stacked on the right ── */
+.map-controls {
   position: absolute;
   top: 12px;
   right: 12px;
   z-index: 600;
-  width: 44px;
-  height: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-ctl {
+  width: var(--map-ctl);
+  height: var(--map-ctl);
   border-radius: 50%;
   border: 1.5px solid var(--sand);
   background: var(--white);
-  color: var(--spice);
+  color: var(--spice2);
   box-shadow: var(--shadow-sm);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: transform var(--map-out) var(--map-ease), background-color var(--map-out) var(--map-ease);
 }
 
-.map-fab:hover {
+.map-ctl {
+  position: relative;
+}
+
+/* how many filters are on, on the filter control */
+.map-ctl-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--r-full);
+  background: var(--spice2);
+  color: var(--white);
+  border: 2px solid var(--white);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.map-ctl.is-active {
   background: var(--cream2);
+  border-color: var(--clay);
+}
+
+.map-ctl:disabled {
+  color: var(--ink4);
+  cursor: default;
+  box-shadow: none;
 }
 
 .map-icon-btn {
   width: 32px;
   height: 32px;
   flex-shrink: 0;
+  position: relative;
   border: none;
   border-radius: 50%;
   background: var(--cream2);
@@ -86,8 +178,48 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: background-color var(--map-out) var(--map-ease);
 }
 
+/* 32px to the eye, 44px to the finger */
+.map-icon-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .map-ctl:not(:disabled):hover {
+    background: var(--cream2);
+    transform: translateY(-1px);
+    transition-duration: var(--map-in);
+  }
+  .map-icon-btn:hover {
+    background: var(--cream3);
+    transition-duration: var(--map-in);
+  }
+}
+
+.map-ctl:not(:disabled):active {
+  transform: translateY(1px) scale(.985);
+  transition-duration: var(--map-press);
+}
+
+/* Focus: a 2px ring in the action colour, 2px off the control, no transition. */
+.map-ctl:focus-visible,
+.map-icon-btn:focus-visible,
+.map-status-action:focus-visible,
+.map-card:focus-visible,
+.map-card-row:focus-visible {
+  outline: 2px solid var(--spice2);
+  outline-offset: 2px;
+}
+
+.map-card:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ── Panel and card ────────────────────────── */
 .map-panel,
 .map-card {
   position: absolute;
@@ -97,11 +229,13 @@
   border-radius: var(--r-md);
   box-shadow: var(--shadow-md);
   color: var(--ink);
+  animation: map-rise 200ms var(--map-ease);
 }
 
+/* beside the control column, never over it */
 .map-panel {
-  top: 64px;
-  right: 12px;
+  top: 12px;
+  right: calc(var(--map-ctl) + 24px);
   left: 12px;
   max-width: 380px;
   margin-left: auto;
@@ -110,6 +244,32 @@
   flex-direction: column;
   gap: 8px;
   font-size: 14px;
+}
+
+.map-panel--filters {
+  gap: 16px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.map-text-btn {
+  align-self: flex-start;
+  min-height: 44px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--spice2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.map-text-btn:focus-visible {
+  outline: 2px solid var(--spice2);
+  outline-offset: 2px;
 }
 
 .map-panel-head {
@@ -124,42 +284,66 @@
   color: var(--ink3);
 }
 
-/* mini profile card: bottom sheet */
 .map-card {
   left: 12px;
   right: 12px;
   bottom: 28px;
   max-width: 440px;
   margin: 0 auto;
-  padding: 12px 12px 8px;
+  padding: 12px 8px 8px 12px;
   max-height: 55%;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
 
-.map-card-close {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+.map-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 8px 4px;
+}
+
+.map-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+.map-card-distance {
+  font-weight: 400;
+  color: var(--ink3);
 }
 
 .map-card-list {
   list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-right: 34px;
+  gap: 2px;
+  padding: 2px 4px 2px 2px; /* room for the focus ring */
 }
 
+/* the whole row is the link to the profile */
 .map-card-row {
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
+  min-height: 64px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--map-out) var(--map-ease);
 }
 
 .map-card-info {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .map-card-name {
@@ -176,9 +360,39 @@
   color: var(--ink3);
 }
 
-@media (max-width: 400px) {
-  .map-card-row .map-card-meta {
-    white-space: normal;
+.map-card-arrow {
+  flex-shrink: 0;
+  color: var(--ink4);
+  transition: transform var(--map-out) var(--map-ease), color var(--map-out) var(--map-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .map-card-row:hover {
+    background: var(--cream);
+    transition-duration: var(--map-in);
+  }
+  .map-card-row:hover .map-card-arrow {
+    color: var(--spice2);
+    transform: translateX(3px);
+    transition-duration: var(--map-in);
+  }
+}
+
+.map-card-row:active {
+  background: var(--cream2);
+}
+
+/* Phones: the card becomes a bottom sheet across the full width. */
+@media (max-width: 600px) {
+  .map-card {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-width: none;
+    max-height: 60%;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    border-bottom: none;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 }
 
@@ -217,6 +431,19 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform 400ms var(--map-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .map-pin:hover .map-pin-face img {
+    transform: scale(1.03);
+    transition-duration: 600ms;
+  }
+}
+
+/* the selected cell: a ring in the action colour */
+.leaflet-marker-icon.is-selected .map-pin-face {
+  box-shadow: 0 0 0 3px var(--spice2), var(--shadow-md);
 }
 
 .map-pin-online {
@@ -238,7 +465,7 @@
   height: 20px;
   padding: 0 5px;
   border-radius: var(--r-full);
-  background: var(--spice);
+  background: var(--spice2);
   color: var(--white);
   border: 2px solid var(--white);
   font-size: 11px;
@@ -254,7 +481,7 @@
   background: var(--matcha2);
   color: var(--white);
   border: 3px solid var(--white);
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--matcha) 25%, transparent), var(--shadow-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -262,7 +489,6 @@
   font-weight: 700;
 }
 
-/* Leaflet's attribution control sits under the tab bar on small screens otherwise */
 .map-canvas .leaflet-control-attribution {
   font-size: 10px;
 }
@@ -283,16 +509,54 @@
   border: 3px solid var(--white);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--spice) 25%, transparent), var(--shadow-md);
   cursor: pointer;
-  transition: transform 0.15s;
+  transition: box-shadow var(--map-out) var(--map-ease);
 }
 
-.map-cluster:hover {
-  transform: scale(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .map-cluster:hover {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--spice) 45%, transparent), var(--shadow-md);
+    transition-duration: var(--map-in);
+  }
 }
 
 /* Leaflet puts focus on the icon's wrapper (tabindex=0); keep keyboard focus visible. */
+.leaflet-marker-icon:focus {
+  outline: none;
+}
 .leaflet-marker-icon:focus-visible .map-cluster,
 .leaflet-marker-icon:focus-visible .map-pin-face {
   outline: 2px solid var(--spice2);
   outline-offset: 3px;
+}
+
+@keyframes map-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes map-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes map-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-status,
+  .map-panel,
+  .map-card {
+    animation: none;
+  }
+  .map-spinner {
+    animation-duration: 2.4s;
+  }
+  .map-ctl,
+  .map-ctl:not(:disabled):hover,
+  .map-ctl:not(:disabled):active,
+  .map-card-row:hover .map-card-arrow,
+  .map-pin:hover .map-pin-face img {
+    transform: none;
+  }
 }

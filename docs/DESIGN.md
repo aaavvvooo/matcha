@@ -76,6 +76,7 @@ users            id PK, email UQ, username UQ, hashed_password, first_name, last
 user_profiles    id PK, user_id FK UQ, bio, birth_date, gender, sexual_orientation,
                  profile_picture_id FK→photos, fame_rating FLOAT, latitude, longitude, location_label,
                  created_at, updated_at
+                 index ix_user_profiles_position (latitude, longitude) WHERE both are not null -- map box pre-filter
 photos           id PK, user_id FK, url, "order", is_main, created_at, updated_at
 tags             id PK, name UQ, created_at, updated_at
 user_tags        (user_id, tag_id) PK
@@ -176,7 +177,7 @@ else, including `/auth/me`, requires `Authorization: Bearer <access>`.
 | GET | `/browse` | Suggested list (§8), people already liked are skipped. Params: `sort_by` (`score`·`age`·`distance`·`fame`·`tags`), `order` (`asc`·`desc`, default per sort), `min_age`, `max_age` (18–120), `max_distance_km`, `min_fame`, `max_fame` (0–100), `tags` (comma-separated names, any match, case-insensitive, `#` optional), `limit` (≤50, default 20), `offset`. Requires a complete profile (403). 400 if `max_distance_km` is set and there is no reference position |
 | GET | `/search` | Same filters and sorts, liked people included; plus `location` (city, geocoded → replaces the viewer's position; 400 unknown, 503 geocoder down) |
 
-| GET | `/map` | (B3) Users in a viewport box. Params: `min_lat`, `max_lat` (−90…90), `min_lng`, `max_lng` (−180…180), `limit` (1–200, default 200). 422 for missing/non-numeric/out-of-range values; 400 unless `min_lat < max_lat` **and** `min_lng < max_lng` — boxes crossing the antimeridian are rejected (the client clamps to ±180). Same eligibility as browse (§8, one shared SQL fragment); requires a complete profile (403); rate limit 120/min. Ordered by fame then id, truncated at `limit` (the client says "zoom in" when it gets 200) |
+| GET | `/map` | (B3) Users in a viewport box. Params: `min_lat`, `max_lat` (−90…90), `min_lng`, `max_lng` (−180…180), `limit` (1–200, default 200); optional filters (B3.8) `online_only` (bool), `min_age`/`max_age` (18–120, min ≤ max), `min_fame`/`max_fame` (0–100, min ≤ max), same bounds as browse. 422 for missing/non-numeric/out-of-range values or an inverted range; 400 unless `min_lat < max_lat` **and** `min_lng < max_lng` — boxes crossing the antimeridian are rejected (the client clamps to ±180). Same eligibility as browse (§8, one shared SQL fragment); requires a complete profile (403); rate limit 120/min. Ordered by fame then id, truncated at `limit` (the client says "zoom in" when it gets 200) |
 
 `/browse` and `/search` return `DiscoveryProfile[]`: `user_id`, `username`, `first_name`, `last_name`, `age`, `gender`, `sexual_orientation`, `bio`, `fame_rating`, `is_online`, `last_seen`, `location_label`, `distance_km` (whole km, min 1, NULL without positions), `shared_tags`, `tags` (names), `photos` (main first), `score`. No email.
 
@@ -517,7 +518,10 @@ cache. The 0.02° cell is ~2.2 km north–south and ~2.2·cos(latitude) km east�
 
 **Map privacy (B3.3)** — `GET /profiles/map` reuses the same eligibility and the same snapped position (`_ELIGIBLE`,
 `GRID_DEG`). The bounding box is tested against the *snapped* cell centre, and only that centre is returned, so
-changing the box (pan/zoom) can reveal at most which 0.02° cell someone is in — never a position inside it. People
+changing the box (pan/zoom) can reveal at most which 0.02° cell someone is in — never a position inside it. The
+raw-coordinate pre-filter that lets `ix_user_profiles_position` serve the query (B3.8) has its edges snapped to the
+cells the box covers (`_cell_range`), so the rows read — and the query's cost — change only when a whole cell enters
+or leaves the box, never with an edge moved inside a cell. People
 in one cell therefore share coordinates; the frontend draws one marker per cell (count badge) and lists the people
 in it in the bottom card. The viewer's own exact position (from `GET /profile/get`) is drawn for themself only.
 
@@ -647,12 +651,24 @@ library (auth, tokens, verification, reset and OAuth sign-in are hand-written).
   stays for retry if the request fails. `hooks/useBlockFileDrops` cancels stray file drops so the browser never
   navigates to a dropped image.
   `ProfileSetupPage` uses the drop zone for its single photo.
-- **Map (B3):** `/map` → `pages/map/MapPage.jsx`, plain Leaflet 1.9 used imperatively in a `useEffect` (created once
-  after the viewer's profile loads, `map.remove()` on unmount) with OpenStreetMap tiles
-  (`https://tile.openstreetmap.org`, attribution control shown). Users are re-fetched on `moveend`, debounced 300 ms,
-  with the previous request aborted; the view is locked to the world (±180°, ±85°, no wrapping). Markers are
-  `L.divIcon`s built from DOM nodes (`textContent`, no HTML from user data); the mini profile card is React, rendered
-  outside Leaflet, with a button to `/profile/:id`. GPS goes through the shared `LocationPicker` →
+- **Map (B3):** `/map` → `pages/map/MapPage.jsx`, loaded with `React.lazy` so Leaflet and markercluster stay out of
+  the main bundle. Plain Leaflet 1.9 used imperatively in a `useEffect` (created once after the viewer's profile
+  loads, `map.remove()` on unmount) with OpenStreetMap tiles (`https://tile.openstreetmap.org`, attribution control
+  shown; a CSS filter on the tile pane tones them toward the palette). The view lives in the URL
+  (`/map?lat=&lng=&z=`, `replace` on every `moveend`; parsed and clamped by `mapUtils.parseView`), so Back from a
+  profile restores it; with no view in the URL the map opens on the viewer's position. Users are re-fetched on
+  `moveend`, debounced 450 ms, with the previous request aborted; each request asks for the viewport padded by half
+  its size, and a later viewport inside the last uncapped response needs no request (a padded response that hits
+  the 200 cap is re-asked for the bare viewport). The view is locked to the world (±180°, ±85°, no wrapping).
+  Markers are `L.divIcon`s built from DOM nodes (`pages/map/mapIcons.js`: `textContent`, no HTML from user data),
+  one per grid cell, kept in a cell-key map and rebuilt only when the cell's people, online state or photo change.
+  Leaflet's zoom control is replaced by the page's own control column (zoom, back to my location, filters, set
+  location; one panel open at a time). The filter panel (`MapFilters.jsx`) reuses browse's `AgeRange`/`FameRange`
+  plus an "Online now" chip; changes refetch after 350 ms and the button shows how many are on.
+  Pins and bubbles answer Enter/Space; the selected pin is ringed and panned clear of the card; Esc closes the card
+  (focus back on its pin) or the location panel. The card (`MapCard.jsx`, React, outside Leaflet) states the head
+  count and the distance to the cell centre once, and each row links to `/profile/:id`; under 600 px it is a
+  bottom sheet. One notice at a time: error, empty area (with Zoom out), the 200 cap, loading. GPS goes through the shared `LocationPicker` →
   `PATCH /profile/location` (explicit button = consent; denied / unavailable / timeout shown inline). The production
   CSP (`frontend/nginx.conf`, §10) allows `https://tile.openstreetmap.org` and `https://*.tile.openstreetmap.org` in
   `img-src`, and the SPA's `Referrer-Policy` keeps a Referer for the tile servers.

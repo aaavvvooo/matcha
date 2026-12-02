@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, Column, Integer, String, Float, DateTime, ForeignKey
+from sqlalchemy import CheckConstraint, Column, Index, Integer, String, Float, DateTime, ForeignKey, text
 from sqlalchemy.sql import func
 from application.database import Base
 
@@ -12,6 +12,13 @@ class UserProfile(Base):
         CheckConstraint(
             "sexual_orientation IN ('Heterosexual', 'Homosexual', 'Bisexual', 'Other')",
             name="ck_user_profiles_sexual_orientation",
+        ),
+        # Map bounding-box pre-filter (B3.8); see discovery_repo.find_in_bounds.
+        Index(
+            "ix_user_profiles_position",
+            "latitude",
+            "longitude",
+            postgresql_where=text("latitude IS NOT NULL AND longitude IS NOT NULL"),
         ),
     )
 
